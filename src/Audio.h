@@ -10,6 +10,7 @@
 #include "audiolib_structs.hpp"
 #include "esp_arduino_version.h"
 #include "psram_unique_ptr.hpp"
+#include "AudioStream.h"
 #include <Arduino.h>
 #include <FFat.h>
 #include <FS.h>
@@ -135,6 +136,7 @@ class Audio {
     bool             connecttohost(const char* host, const char* user = "", const char* pwd = "");
     bool             connecttospeech(const char* speech, const char* lang);
     bool             connecttoFS(fs::FS& fs, const char* path, int32_t fileStartTime = -1);
+    bool             connecttoStream(AudioDataStream* stream);  // Custom stream support (e.g., RAM-based decryption)
     void             setConnectionTimeout(uint16_t timeout_ms, uint16_t timeout_ms_ssl);
     bool             setAudioPlayTime(uint16_t sec);
     bool             setTimeOffset(int sec);
@@ -333,6 +335,7 @@ class Audio {
     } pid_array;
 
     File                m_audiofile;
+    AudioDataStream*    m_audioDataStream = nullptr;  // Custom stream (e.g., RAM-based decryption)
     NetworkClient       client;
     NetworkClientSecure clientsecure;
     NetworkClient*      m_client = nullptr;
@@ -454,6 +457,7 @@ class Audio {
     bool     m_f_audioTaskIsRunning = false;
     bool     m_f_allDataReceived = false;
     bool     m_f_stream = false;       // stream ready for output?
+    bool     m_f_customStream = false; // using AudioDataStream instead of file?
     bool     m_f_decode_ready = false; // if true data for decode are ready
     bool     m_f_eof = false;          // end of file
     bool     m_f_lockInBuffer = false; // lock inBuffer for manipulation

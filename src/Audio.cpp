@@ -958,6 +958,45 @@ exit:
     return res;
 }
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+bool Audio::connecttoStream(AudioDataStream* stream) {
+    // Connect to custom stream (e.g., RAM-based decryption)
+    xSemaphoreTakeRecursive(mutex_playAudioData, 0.3 * configTICK_RATE_HZ);
+    bool res = false;
+    m_codec = CODEC_NONE;
+
+    if(!stream) {
+        AUDIO_LOG_ERROR("stream is NULL");
+        goto exit;
+    }
+
+    if(!stream->available()) {
+        AUDIO_LOG_ERROR("stream not available");
+        goto exit;
+    }
+
+    setDefaults(); // free buffers and set defaults
+
+    // Store stream reference
+    m_audioDataStream = stream;
+    m_f_customStream = true;
+
+    // Get stream size
+    m_audioFileSize = stream->size();
+
+    // Set mode to local file (stream behaves like local file)
+    m_dataMode = AUDIO_LOCALFILE;
+
+    info(*this, evt_info, "connecttoStream: stream ready, size: %d bytes", m_audioFileSize);
+
+    // Codec detection will happen in loop() by reading stream header
+    m_f_running = true;
+    res = true;
+
+exit:
+    xSemaphoreGiveRecursive(mutex_playAudioData);
+    return res;
+}
+// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 bool Audio::connecttospeech(const char* speech, const char* lang) {
     xSemaphoreTakeRecursive(mutex_playAudioData, 0.3 * configTICK_RATE_HZ);
 
@@ -2983,6 +3022,12 @@ uint32_t Audio::stopSong() {
             info(*this, evt_info, "Closing audio file \"%s\"", m_audiofile.name());
             m_audiofile.close();
             m_client->stop();
+        }
+        if (m_f_customStream && m_audioDataStream) {
+            info(*this, evt_info, "Closing custom stream");
+            m_audioDataStream->close();
+            m_audioDataStream = nullptr;
+            m_f_customStream = false;
         }
     }
     memset(m_filterBuff, 0, sizeof(m_filterBuff)); // Clear FilterBuffer
@@ -5604,8 +5649,15 @@ int32_t Audio::audioFileRead(uint8_t* buff, size_t len) {
 
     if (!buff && !len) { // read one byte
         if (m_dataMode == AUDIO_LOCALFILE) {
-            res = m_audiofile.read();
-            if (res >= 0) m_audioFilePosition++;
+            if (m_f_customStream && m_audioDataStream) {
+                // Read from custom stream
+                uint8_t byte;
+                res = m_audioDataStream->read(&byte, 1) == 1 ? byte : -1;
+                if (res >= 0) m_audioFilePosition++;
+            } else {
+                res = m_audiofile.read();
+                if (res >= 0) m_audioFilePosition++;
+            }
         } else {
             res = m_client->read();
             if (res >= 0) m_audioFilePosition++;
@@ -5614,7 +5666,12 @@ int32_t Audio::audioFileRead(uint8_t* buff, size_t len) {
         uint32_t t = millis();
         while (len > 0) {
             if (m_dataMode == AUDIO_LOCALFILE) {
-                readed_bytes = m_audiofile.read(buff + offset, len);
+                if (m_f_customStream && m_audioDataStream) {
+                    // Read from custom stream
+                    readed_bytes = m_audioDataStream->read(buff + offset, len);
+                } else {
+                    readed_bytes = m_audiofile.read(buff + offset, len);
+                }
 
                 if (readed_bytes >= 0) {
                     m_audioFilePosition += readed_bytes;
